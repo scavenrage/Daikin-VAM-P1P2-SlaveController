@@ -63,7 +63,7 @@ static const char *TAG = "MAIN";
  * già in uso in casa. Se la rete reale è su un altro canale, va corretto. */
 #define ESP_ZB_PRIMARY_CHANNEL_MASK  (1UL << 25)
 
-#define ESP_MANUFACTURER_NAME  "\x09""Handmade!"
+#define ESP_MANUFACTURER_NAME  "\x0A""Scavenrage"
 #define ESP_MODEL_IDENTIFIER   "\x0D""VmcP1P2Bridge"
 #define OTA_UPGRADE_QUERY_INTERVAL   240   /* minuti */
 

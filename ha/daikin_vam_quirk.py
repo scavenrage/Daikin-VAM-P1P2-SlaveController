@@ -1,4 +1,4 @@
-"""Handmade! VmcP1P2Bridge (Daikin VAM via P1P2): nomi entità e stato del collegamento ATmega.
+"""Scavenrage VmcP1P2Bridge (Daikin VAM via P1P2): nomi entità e stato del collegamento ATmega.
 
 Firmware: ESP32-H2/main/main.c (cluster privato LINK_CLUSTER_ID 0xFF12 su EP1, endpoint 10-13).
 Modello: smartswitch_diag.py del progetto ESP32-H2-Custom-Zigbee (ZB2).
@@ -53,7 +53,7 @@ def _name_switch(builder, endpoint_id, key, name, primary=False, enabled=True):
     )
 
 
-builder = QuirkBuilder("Handmade!", "VmcP1P2Bridge").replaces(VmcLink)
+builder = QuirkBuilder("Scavenrage", "VmcP1P2Bridge").replaces(VmcLink)
 
 # EP1-6: comandi della VMC (i tre modi sono mutuamente esclusivi, lo stato vero arriva dall'ATmega).
 builder = _name_switch(builder, 1, "vmc_power", "Accensione", primary=True)

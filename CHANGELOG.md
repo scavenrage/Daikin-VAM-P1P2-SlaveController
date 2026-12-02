@@ -3,6 +3,14 @@
 The ATmega328 firmware (`Atmega328/`) is versioned separately and is not
 covered here.
 
+## [v2.0.2]
+
+- **Changed:** Zigbee manufacturer name `Scavenrage` (was `Handmade!`);
+  the ZHA quirk `ha/daikin_vam_quirk.py` is updated to match. ZHA reads
+  the manufacturer name when the device is paired: after updating, copy the
+  new quirk, restart Home Assistant, then remove the device in ZHA and add
+  it again, otherwise the quirk no longer applies.
+
 ## [v2.0.1]
 
 - **Fix (important):** when the coordinator stayed unreachable for 6
