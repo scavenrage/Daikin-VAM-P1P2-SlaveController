@@ -15,6 +15,24 @@ device instead of rolling their own integration.
 > since early August 2026, working reliably so far. Hardware/firmware are
 > still considered early revisions — see [Known limitations](#known-limitations).
 
+> **Coming soon: single-board version, ESP32-H2 only — no ATmega.**
+> The ESP32-H2 now drives the P1/P2 bus directly through the MAX22088
+> (slave registration, state and commands), with Zigbee on the same chip
+> and one smaller board powered from the bus. It is already working on a
+> test setup; firmware and hardware will be published here once the final
+> board has been built and tested.
+
+## Photos
+
+| Original Daikin wall panel (master) | Home Assistant |
+|---|---|
+| <img src="original%20panel.jpg" alt="Original Daikin Heat Reclaim Ventilator wall panel" width="320"> | <img src="HASS%20screenshot.png" alt="Home Assistant card: power, speed, fresh-up and mode" width="320"> |
+
+Installed behind the wall panel (MAX22088 transceiver board on top of the
+ATmega + ESP32-H2 board), next to the Home Assistant card:
+
+<img src="pcb%20intalled.png" alt="Boards installed in the wall box, next to the Home Assistant card" width="800">
+
 Built on top of [Arnold-n/P1P2MQTT](https://github.com/Arnold-n/P1P2MQTT)
 (P1P2MQTT library, CC BY-NC-ND 4.0). VAM units are currently read-only in
 P1P2MQTT upstream; this project adds working write support for on/off, fan
@@ -50,15 +68,15 @@ working P1/P2 slave controller on its own.
 The PCB is split in two mainly because of how this was validated: the P1/P2
 transceiver board was built and tested on its own first, then the
 ATmega+ESP32 board was added and tested against it once the bus protocol
-was confirmed working. A single, smaller, more integrated board combining
-both is possible and could be a future revision if there's interest.
+was confirmed working. A single, smaller board (ESP32-H2 only, no ATmega)
+is the next revision — see the note at the top.
 
 Why two MCUs instead of running everything on the ESP32-H2? The P1/P2 bus
 timing (response delays, silence-after-registration behavior, etc.) is what
-was validated and got working reliably on the ATmega — that timing-sensitive
-part has not been tried on the ESP32. Bridging a second MCU purely for
-Zigbee was the path of least resistance, not a claim that single-chip
-isn't possible.
+was validated and got working reliably on the ATmega first. Bridging a
+second MCU purely for Zigbee was the path of least resistance, not a claim
+that single-chip isn't possible — and the upcoming single-board version
+does exactly that on the ESP32-H2.
 
 ## Repository layout
 
