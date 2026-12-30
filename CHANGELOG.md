@@ -3,6 +3,20 @@
 The ATmega328 firmware (`Atmega328/`) is versioned separately and is not
 covered here.
 
+## [v2.0.3]
+
+- **Fix:** Home Assistant stopped receiving state changes after 24.8 days of
+  uptime (2^31 ms), until the bridge was restarted; commands kept working. In
+  `esp-zigbee-lib` 2.0.5 the timer of the automatic attribute reports is no
+  longer started after that time. The six main switches (EP1–6) are now
+  reported by the firmware itself, on every change and on every successful
+  keepalive (every 5 minutes).
+- **New:** uptime in seconds, attribute `0x0004` of the cluster `0xFF12`; the
+  quirk shows it as the diagnostic sensor "Uptime", in days.
+- **Changed:** the quirk also matches the old manufacturer name `Handmade!`:
+  devices paired with an older firmware no longer need to be removed and
+  added again. Copy the new quirk and restart Home Assistant.
+
 ## [v2.0.2]
 
 - **Changed:** Zigbee manufacturer name `Scavenrage` (was `Handmade!`);

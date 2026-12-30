@@ -42,6 +42,7 @@
 #include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -120,6 +121,32 @@ static void zb_alarm_any_task(esp_zb_callback_t cb, uint8_t param, uint32_t ms)
     }
 }
 
+/* ── Report esplicito di un attributo al coordinator ─────────────────── */
+/*
+ * Singolo report verso 0x0000, endpoint 1 (ZHA). Da chiamare SOLO dal contesto Zigbee
+ * (scheduler alarm o callback dello stack): niente lock.
+ *
+ * Perché non bastano i report automatici: in esp-zigbee-lib 2.0.5 il timer dei report
+ * non viene più avviato dopo 2^31 ms di uptime (24,8 giorni) e HA non riceve più i cambi
+ * di stato fino al riavvio. Questo comando non usa quel timer.
+ */
+static void report_attr_to_coordinator(uint8_t ep, uint16_t cluster, uint16_t attr)
+{
+    esp_zb_zcl_report_attr_cmd_t cmd = {0};
+    cmd.zcl_basic_cmd.dst_addr_u.addr_short = 0x0000;
+    cmd.zcl_basic_cmd.dst_endpoint = 1;
+    cmd.zcl_basic_cmd.src_endpoint = ep;
+    cmd.address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT;
+    cmd.clusterID = cluster;
+    cmd.direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_CLI;
+    cmd.manuf_code = ESP_ZB_ZCL_ATTR_NON_MANUFACTURER_SPECIFIC;
+    cmd.attributeID = attr;
+    esp_err_t err = esp_zb_zcl_report_attr_cmd_req(&cmd);
+    if (err != ESP_OK)
+        ESP_LOGW(TAG, "EP%d: report cluster 0x%04x attr 0x%04x fallito: %s",
+                 ep, cluster, attr, esp_err_to_name(err));
+}
+
 /* ── Zigbee hard/phy reset (vedi smart_switch/main.c) ────────────────── */
 /* 2.x: credenziali nel namespace NVS "zigbee" (+ zb_fct, vecchia zb_storage):
  * cancellate da maint_erase_zigbee_credentials (stessa funzione di ZB2). */
@@ -191,6 +218,8 @@ static void do_zb_write_one(uint8_t param)
     esp_zb_zcl_set_attribute_val(ep,
         ESP_ZB_ZCL_CLUSTER_ID_ON_OFF, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
         ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID, &val, false);
+    /* Unico punto di scrittura dei 6 On/Off: vale per i cambi e per il reinvio a ogni ping. */
+    report_attr_to_coordinator(ep, ESP_ZB_ZCL_CLUSTER_ID_ON_OFF, ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
 }
 
 static void queue_state_sync(const vmc_state_t *st, bool force_all)
@@ -276,10 +305,12 @@ static void do_state_zigbee_sync(uint8_t param)
 #define LINK_ATTR_ALIVE        0x0000   /* bool: l'ATmega risponde a GET */
 #define LINK_ATTR_REGISTERED   0x0001   /* bool: ATmega agganciato come slave sul bus P1P2 */
 #define LINK_ATTR_LAST_ERROR   0x0002   /* u8: ultimo E,<code> (0 = nessuno, azzerato da una riga di stato) */
+#define LINK_ATTR_UPTIME       0x0004   /* u32: secondi dall'avvio (0x0003 = filtro sporco nel firmware v3.x) */
 #define LINK_REPORT_BASE_MS    300      /* dopo il sync dei 6 On/Off (0..200 ms) */
 
 static const uint16_t s_link_attr_ids[3] = { LINK_ATTR_ALIVE, LINK_ATTR_REGISTERED, LINK_ATTR_LAST_ERROR };
 static uint8_t s_link_zb_val[3];                 /* storage iniziale degli attributi */
+static uint32_t s_uptime_zb_val = 0;
 static volatile uint8_t s_link_alive      = 0;
 static volatile uint8_t s_link_registered = 0;
 static volatile uint8_t s_link_last_error = 0;
@@ -299,6 +330,10 @@ static esp_zb_attribute_list_t *create_link_cluster(void)
         if (err != ESP_OK)
             ESP_LOGW(TAG, "attributo 0x%04x non aggiunto: %s", s_link_attr_ids[i], esp_err_to_name(err));
     }
+    esp_err_t uerr = esp_zb_custom_cluster_add_custom_attr(al, LINK_ATTR_UPTIME, ESP_ZB_ZCL_ATTR_TYPE_U32,
+        ESP_ZB_ZCL_ATTR_ACCESS_READ_ONLY | ESP_ZB_ZCL_ATTR_ACCESS_REPORTING, &s_uptime_zb_val);
+    if (uerr != ESP_OK)
+        ESP_LOGW(TAG, "attributo 0x%04x non aggiunto: %s", LINK_ATTR_UPTIME, esp_err_to_name(uerr));
     return al;
 }
 
@@ -310,17 +345,20 @@ static void do_link_report_one(uint8_t idx)
     esp_zb_zcl_set_attribute_val(EP_ONOFF, LINK_CLUSTER_ID, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
                                  s_link_attr_ids[idx], &v, false);
 
-    esp_zb_zcl_report_attr_cmd_t cmd = {0};
-    cmd.zcl_basic_cmd.dst_addr_u.addr_short = 0x0000;
-    cmd.zcl_basic_cmd.dst_endpoint = 1;
-    cmd.zcl_basic_cmd.src_endpoint = EP_ONOFF;
-    cmd.address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT;
-    cmd.clusterID = LINK_CLUSTER_ID;
-    cmd.direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_CLI;
-    cmd.manuf_code = ESP_ZB_ZCL_ATTR_NON_MANUFACTURER_SPECIFIC;
-    cmd.attributeID = s_link_attr_ids[idx];
-    esp_err_t err = esp_zb_zcl_report_attr_cmd_req(&cmd);
-    ESP_LOGD(TAG, "report link 0x%04x=%u: %s", s_link_attr_ids[idx], v, esp_err_to_name(err));
+    report_attr_to_coordinator(EP_ONOFF, LINK_CLUSTER_ID, s_link_attr_ids[idx]);
+}
+
+/* Secondi dall'avvio (0xFF12/0x0004): un calo = riavvio. Inviato a ogni ping riuscito
+ * (5 min). esp_timer è a 64 bit; u32 in secondi va in overflow dopo 136 anni.
+ * Contesto Zigbee (allarme). */
+static void do_uptime_report(uint8_t param)
+{
+    (void)param;
+    if (!zigbee_ready) return;
+    uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000);
+    esp_zb_zcl_set_attribute_val(EP_ONOFF, LINK_CLUSTER_ID, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+                                 LINK_ATTR_UPTIME, &up, false);
+    report_attr_to_coordinator(EP_ONOFF, LINK_CLUSTER_ID, LINK_ATTR_UPTIME);
 }
 
 /* Contesto Zigbee. */
@@ -525,17 +563,7 @@ static void report_virtual_switches(void)
 {
     static const uint8_t eps[] = { BLE_SWITCH_EP, PROG_SWITCH_EP, FACTORY_SWITCH_EP, LOG_SWITCH_EP };
     for (size_t i = 0; i < sizeof(eps); i++) {
-        esp_zb_zcl_report_attr_cmd_t cmd = {0};
-        cmd.zcl_basic_cmd.dst_addr_u.addr_short = 0x0000;
-        cmd.zcl_basic_cmd.dst_endpoint = 1;
-        cmd.zcl_basic_cmd.src_endpoint = eps[i];
-        cmd.address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT;
-        cmd.clusterID = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF;
-        cmd.direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_CLI;
-        cmd.manuf_code = ESP_ZB_ZCL_ATTR_NON_MANUFACTURER_SPECIFIC;
-        cmd.attributeID = ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID;
-        esp_err_t err = esp_zb_zcl_report_attr_cmd_req(&cmd);
-        ESP_LOGI(TAG, "EP%d: report stato interruttore virtuale: %s", eps[i], esp_err_to_name(err));
+        report_attr_to_coordinator(eps[i], ESP_ZB_ZCL_CLUSTER_ID_ON_OFF, ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
     }
 }
 
@@ -783,6 +811,7 @@ static void coordinator_ping_result(esp_zb_zdp_status_t zdo_status,
         if (s_have_state) queue_state_sync(&s_last_state, true);
         /* Stato del collegamento ATmega (cluster 0xFF12), dopo il sync dei 6 On/Off. */
         queue_link_reports(LINK_REPORT_BASE_MS);
+        esp_zb_scheduler_alarm(do_uptime_report, 0, LINK_REPORT_BASE_MS + 3 * STATE_SYNC_STAGGER_MS);
 
         esp_zb_scheduler_alarm(coordinator_ping_cb, 0, COORDINATOR_PING_TICK_MS);
     } else {

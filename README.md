@@ -222,9 +222,10 @@ exposed in the private cluster `0xFF12` on EP1:
 | `0x0000` | bool | ATmega reachable (replies to `GET`) |
 | `0x0001` | bool | ATmega registered as slave on the P1/P2 bus |
 | `0x0002` | uint8 | Last `E,<code>` from the ATmega (0 = none; reset by the next valid state line) |
+| `0x0004` | uint32 | Uptime in seconds (sent on every keepalive) |
 
-The bridge reports these attributes itself on every change and on every
-keepalive with the coordinator (every 5 min); no reporting configuration
+The bridge reports these attributes and the six On/Off endpoints itself, on
+every change and on every keepalive with the coordinator (every 5 min); no reporting configuration
 is needed in ZHA. While the ATmega does not reply, the six On/Off
 endpoints are rewritten with the last real state (all off if none was ever
 received), so Home Assistant never shows a command that did not happen.
@@ -233,8 +234,8 @@ received), so Home Assistant never shows a command that did not happen.
 
 `ha/daikin_vam_quirk.py` names the endpoints (Accensione, Velocità alta,
 Fresh-up, Modo Auto/Scambio/Bypass, BLE, PROG, RESCRED, LOG) and adds the
-diagnostic entities "Collegamento ATmega", "Registrato bus P1P2" and
-"Errore ATmega" from the link cluster. PROG, RESCRED and LOG are disabled
+diagnostic entities "Collegamento ATmega", "Registrato bus P1P2",
+"Errore ATmega" and "Uptime" (in days) from the link cluster. PROG, RESCRED and LOG are disabled
 by default. Copy it into your custom quirks folder
 (`zha: custom_quirks_path:` in `configuration.yaml`) and restart Home
 Assistant. Without the quirk the switches work the same with generic names,

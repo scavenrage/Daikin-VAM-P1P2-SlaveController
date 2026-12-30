@@ -10,7 +10,13 @@ import zigpy.types as t
 from zigpy.zcl.clusters.general import OnOff
 from zigpy.zcl.foundation import BaseAttributeDefs, ZCLAttributeDef
 
-from zhaquirks.builder import BinarySensorDeviceClass, EntityType, QuirkBuilder
+from zhaquirks.builder import (
+    BinarySensorDeviceClass,
+    EntityType,
+    QuirkBuilder,
+    SensorDeviceClass,
+    UnitOfTime,
+)
 from zhaquirks.clusters import CustomCluster
 
 
@@ -39,6 +45,8 @@ class VmcLink(CustomCluster):
         # ultimo errore dall'ATmega: 0 nessuno, 1 CRC bus, 2 canale perso, 3 silenzio master.
         # Torna a 0 alla prossima riga di stato valida.
         atmega_last_error: Final = _rp(0x0002, t.uint8_t)
+        # secondi dall'avvio del firmware
+        uptime_s: Final = _rp(0x0004, t.uint32_t)
 
 
 def _name_switch(builder, endpoint_id, key, name, primary=False, enabled=True):
@@ -53,7 +61,13 @@ def _name_switch(builder, endpoint_id, key, name, primary=False, enabled=True):
     )
 
 
-builder = QuirkBuilder("Scavenrage", "VmcP1P2Bridge").replaces(VmcLink)
+# Produttore "Scavenrage" dalla v2.0.2; "Handmade!" per i dispositivi associati con firmware
+# precedenti (ZHA conserva il produttore letto all'associazione).
+builder = (
+    QuirkBuilder("Scavenrage", "VmcP1P2Bridge")
+    .applies_to("Handmade!", "VmcP1P2Bridge")
+    .replaces(VmcLink)
+)
 
 # EP1-6: comandi della VMC (i tre modi sono mutuamente esclusivi, lo stato vero arriva dall'ATmega).
 builder = _name_switch(builder, 1, "vmc_power", "Accensione", primary=True)
@@ -99,5 +113,18 @@ builder = builder.sensor(
     entity_type=EntityType.DIAGNOSTIC,
     translation_key="atmega_last_error",
     fallback_name="Errore ATmega",
+)
+# Uptime: il firmware manda secondi ogni 5 min, qui mostrati in giorni. Un calo = riavvio.
+builder = builder.sensor(
+    attribute_name=VmcLink.AttributeDefs.uptime_s.name,
+    cluster_id=VmcLink.cluster_id,
+    endpoint_id=1,
+    divisor=86400,
+    suggested_display_precision=2,
+    entity_type=EntityType.DIAGNOSTIC,
+    device_class=SensorDeviceClass.DURATION,
+    unit=UnitOfTime.DAYS,
+    translation_key="uptime",
+    fallback_name="Uptime",
 )
 builder.add_to_registry()
